@@ -47,7 +47,7 @@ Only the ESP32 connection, its local endpoint configuration, and associated firm
 - [x] ISC-1: The local endpoint is `https://litterbox.local.vanalten.net/display/summary`. Falsifier: the configured URL differs. Evidence: endpoint macro read-back.
 - [x] ISC-2: The firmware compiles for the existing esp32dev PlatformIO environment. Falsifier: a nonzero build result. Evidence: PlatformIO SUCCESS, 965133 bytes flash, 77000 bytes RAM.
 - [x] ISC-3: After upload to ttyUSB0, the device log records a parsed summary from the HTTPS endpoint. Falsifier: HTTP, JSON, or certificate errors, or no summary. Evidence: live serial HTTP status 200 followed by display summary.
-- [x] ISC-4: HTTPS authenticates the configured backend. Falsifier: an insecure client, absent trust anchor, missing valid clock, or acceptance of a wrong hostname. Evidence: live Clock synchronized before HTTPS 200; trusted-root probe passed; wrong hostname rejected; independent TLS-path review.
+- [x] ISC-4: HTTPS authenticates the configured backend. Falsifier: an insecure client, absent trust anchor, missing valid clock, or acceptance of a wrong hostname. Evidence: live serial TLS success, OpenSSL hostname probe, independent Codex TLS-path review.
 - [x] ISC-5: After upload to ttyUSB0, the device completes its display-driver refresh. Falsifier: a busy timeout or absent refresh completion. Evidence: live _Update_Full 22961001 microseconds followed by Display refresh completed, without Busy Timeout.
 
 ## Anti-criteria
