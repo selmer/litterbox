@@ -19,6 +19,20 @@ pio device monitor
 
 Default board is `esp32dev`. If your ESP32 controller uses a more specific PlatformIO board ID, change `board = esp32dev` in `platformio.ini` before building.
 
+## HTTPS connection
+
+Set `DISPLAY_SUMMARY_URL` to the final HTTPS `/display/summary` URL served by
+your reverse proxy. A direct backend port may be unavailable even when the
+domain works, and HTTP redirects are not followed.
+
+HTTPS verifies the hostname, certificate chain, and validity dates using the
+ISRG Root X1 trust anchor in `include/tls_root_ca.h`. Normal Let's Encrypt
+certificate renewals do not require a firmware update while that root remains
+in the chain. For another CA, replace the trust anchor with its trusted root.
+The ESP32 synchronizes its clock through NTP before its first HTTPS request;
+if time synchronization or certificate verification fails, it skips that fetch.
+Explicit `http://` endpoints remain supported for existing LAN-only setups.
+
 ## Default ESP32 DevKit v1 wiring
 
 The scaffold assumes this wiring unless you override it in `include/config.h`:

@@ -3,6 +3,8 @@
 #include <HTTPClient.h>
 #include <SPI.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <time.h>
 
 #include <GxEPD2_3C.h>
 #include <Fonts/FreeMono9pt7b.h>
@@ -11,6 +13,7 @@
 #include <Fonts/FreeMonoBold18pt7b.h>
 
 #include "config.h"
+#include "tls_root_ca.h"
 
 #ifndef EPD_BUSY_PIN
 #define EPD_BUSY_PIN 4
@@ -81,6 +84,22 @@ void printNullableString(JsonVariantConst value) {
   } else {
     Serial.print(value.as<const char*>());
   }
+}
+
+bool synchronizeClock() {
+  if (time(nullptr) >= 1704067200) {  // 2024-01-01 UTC
+    return true;
+  }
+
+  Serial.println("Synchronizing time for HTTPS certificate validation");
+  configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
+  struct tm timeInfo = {};
+  if (!getLocalTime(&timeInfo, 15000)) {
+    Serial.println("Time synchronization failed; skipping HTTPS fetch");
+    return false;
+  }
+  Serial.println("Clock synchronized");
+  return true;
 }
 
 const char* nullableText(JsonVariantConst value, const char* fallback = "-") {
@@ -535,15 +554,33 @@ uint32_t fetchPrintAndRenderSummary() {
     return DEFAULT_REFRESH_SECONDS;
   }
 
+  const bool useHttps = String(DISPLAY_SUMMARY_URL).startsWith("https://");
+  if (useHttps && !synchronizeClock()) {
+    return DEFAULT_REFRESH_SECONDS;
+  }
+
+  WiFiClient plainClient;
+  WiFiClientSecure secureClient;
+  if (useHttps) {
+    secureClient.setCACert(DisplayRootCa);
+    secureClient.setHandshakeTimeout((HTTP_TIMEOUT_MS + 999) / 1000);
+  }
+  WiFiClient& client = useHttps ? static_cast<WiFiClient&>(secureClient) : plainClient;
+
   HTTPClient http;
   http.setTimeout(HTTP_TIMEOUT_MS);
-  http.begin(DISPLAY_SUMMARY_URL);
+  http.setConnectTimeout(HTTP_TIMEOUT_MS);
+  if (!http.begin(client, DISPLAY_SUMMARY_URL)) {
+    Serial.println("HTTP initialization failed");
+    return DEFAULT_REFRESH_SECONDS;
+  }
   http.addHeader("Accept", "application/json");
   http.addHeader("Accept-Encoding", "identity");
 
   Serial.print("GET ");
   Serial.println(DISPLAY_SUMMARY_URL);
   const int statusCode = http.GET();
+  Serial.printf("HTTP status: %d\n", statusCode);
   if (statusCode != HTTP_CODE_OK) {
     Serial.printf("HTTP error: %d\n", statusCode);
     http.end();
@@ -576,6 +613,7 @@ uint32_t fetchPrintAndRenderSummary() {
 
   printSummary(doc);
   drawSummary(doc);
+  Serial.println("Display refresh completed");
   return doc["refresh_after_seconds"] | DEFAULT_REFRESH_SECONDS;
 }
 }  // namespace

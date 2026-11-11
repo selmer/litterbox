@@ -6,9 +6,10 @@
 #define WIFI_SSID "your-wifi-name"
 #define WIFI_PASSWORD "your-wifi-password"
 
-// Use the NAS/server address that serves the FastAPI app on your LAN.
-// Example: "http://192.168.68.115:8001/display/summary"
-#define DISPLAY_SUMMARY_URL "http://192.168.68.115:8001/display/summary"
+// Use the final HTTPS address of the display API, without an HTTP redirect.
+// The firmware trusts ISRG Root X1 for Let's Encrypt certificates. If your
+// server uses another CA, update tls_root_ca.h to its trusted root certificate.
+#define DISPLAY_SUMMARY_URL "https://litterbox.example.net/display/summary"
 
 // Fallback refresh interval when the backend does not provide one.
 #define DEFAULT_REFRESH_SECONDS 3600
