@@ -33,6 +33,7 @@ After a spec is implemented and verified, move it from `docs/specs/` to `docs/sp
 
 | # | Specification | Priority |
 |---|---|---|
+| 063 | [E-paper HTTPS Connection](specs/archive/063-2026-11-11-epaper-https/ISA.md) | P1 |
 | 001 | [Pydantic v2 Config Deprecation Cleanup](specs/archive/001-2026-05-16-pydantic-v2-config-deprecation-cleanup.md) | P2 |
 | 002 | [Frontend Lint Gate Cleanup](specs/archive/002-2026-05-16-frontend-lint-gate-cleanup.md) | P1 |
 | 003 | [Frontend Dependency Audit Cleanup](specs/archive/003-2026-05-16-frontend-dependency-audit-cleanup.md) | P1 |
