@@ -166,6 +166,8 @@ Run the same validation path used by deploy:
 ./deploy.sh validate
 ```
 
+Backend validation uses Python 3.13, matching the production container. If the local virtual environment is missing or incompatible, the script recreates it using `uv`-managed Python 3.13 or an installed `python3.13` executable.
+
 ## Deployment
 
 `deploy.sh` validates backend and frontend before deploying. By default it deploys to the NAS configured in the script:

@@ -12,9 +12,17 @@ VENV_DIR="$SCRIPT_DIR/.venv"
 PYTHON="$VENV_DIR/bin/python"
 
 ensure_backend_venv() {
-  if [[ ! -x "$PYTHON" ]]; then
-    echo "Creating backend virtual environment..."
-    python3 -m venv "$VENV_DIR"
+  if [[ ! -x "$PYTHON" ]] || [[ "$("$PYTHON" --version 2>/dev/null)" != "Python 3.13."* ]]; then
+    echo "Creating backend virtual environment with Python 3.13..."
+    if command -v uv >/dev/null 2>&1; then
+      uv python install 3.13 --no-bin
+      uv venv --python 3.13 --managed-python --seed --clear "$VENV_DIR"
+    elif command -v python3.13 >/dev/null 2>&1; then
+      python3.13 -m venv --clear "$VENV_DIR"
+    else
+      echo "Python 3.13 or uv is required for backend validation." >&2
+      return 1
+    fi
   fi
 
   if ! "$PYTHON" -m pip --version >/dev/null 2>&1; then
@@ -27,7 +35,7 @@ validate() {
   ensure_backend_venv
 
   echo "Installing backend dependencies..."
-  "$PYTHON" -m pip install -r requirements.txt -q
+  "$PYTHON" -m pip install --cache-dir "$VENV_DIR/pip-cache" -r requirements.txt -q
 
   echo "Running backend tests..."
   "$PYTHON" -m pytest tests/ -v

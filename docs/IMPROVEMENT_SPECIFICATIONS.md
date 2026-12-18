@@ -33,6 +33,7 @@ After a spec is implemented and verified, move it from `docs/specs/` to `docs/sp
 
 | # | Specification | Priority |
 |---|---|---|
+| 066 | [Deployment Virtual Environment Recovery](specs/archive/066-deploy-venv-recovery/ISA.md) | P1 |
 | 065 | [Visits Average Weight](specs/archive/065-visits-average-weight/spec.md) | P1 |
 | 063 | [E-paper HTTPS Connection](specs/archive/063-2026-11-11-epaper-https/ISA.md) | P1 |
 | 001 | [Pydantic v2 Config Deprecation Cleanup](specs/archive/001-2026-05-16-pydantic-v2-config-deprecation-cleanup.md) | P2 |
