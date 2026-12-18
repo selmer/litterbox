@@ -1930,11 +1930,42 @@
 }
 
 .visits-summary-table th:nth-child(1) { width: 18%; }
-.visits-summary-table th:nth-child(2) { width: 12%; }
-.visits-summary-table th:nth-child(3) { width: 30%; }
-.visits-summary-table th:nth-child(4) { width: 13%; }
-.visits-summary-table th:nth-child(5) { width: 18%; }
-.visits-summary-table th:nth-child(6) { width: 9%; }
+.visits-summary-table th:nth-child(2) { width: 10%; }
+.visits-summary-table th:nth-child(3) { width: 23%; }
+.visits-summary-table th:nth-child(4) { width: 22%; }
+.visits-summary-table th:nth-child(5) { width: 17%; }
+.visits-summary-table th:nth-child(6) { width: 10%; }
+
+.visits-summary-table--frequency th:nth-child(1) { width: 15%; }
+.visits-summary-table--frequency th:nth-child(2) { width: 9%; }
+.visits-summary-table--frequency th:nth-child(3) { width: 20%; }
+.visits-summary-table--frequency th:nth-child(4) { width: 15%; }
+.visits-summary-table--frequency th:nth-child(5) { width: 17%; }
+.visits-summary-table--frequency th:nth-child(6) { width: 14%; }
+.visits-summary-table--frequency th:nth-child(7) { width: 10%; }
+
+.visits-summary-table th,
+.summary-weight-list,
+.summary-cat-pill {
+  overflow-wrap: anywhere;
+}
+
+.visits-summary-table th,
+.visits-summary-table td {
+  padding-inline: var(--space-2);
+}
+
+.visits-summary-table .btn-sm {
+  padding-inline: var(--space-2);
+}
+
+.summary-weight-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
 
 .summary-warning {
   display: block;
@@ -1999,9 +2030,30 @@
 }
 
 .visit-summary-card__meta {
+  align-items: stretch;
+  flex-direction: column;
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 800;
+}
+
+.visit-summary-card__metric {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1050px) {
+  .visits-summary-table-card {
+    display: none;
+  }
+
+  .visit-summary-card-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
 }
 
 @media (max-width: 700px) {
@@ -2011,16 +2063,6 @@
 
   .visits-toolbar .filter-group {
     flex: 1 1 100%;
-  }
-
-  .visits-summary-table-card {
-    display: none;
-  }
-
-  .visit-summary-card-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
   }
 
   .visits-detail-range {

@@ -30,12 +30,26 @@ function visitToEditForm(visit) {
   }
 }
 
-function formatDuration(seconds) {
-  if (!seconds) return '-'
-  const m = Math.floor(seconds / 60)
-  const s = seconds % 60
-  if (m === 0) return `${s}s`
-  return `${m}m ${s}s`
+function formatAverageWeight(weightKg) {
+  return weightKg == null ? '—' : `${Math.round(weightKg * 1000)} g`
+}
+
+function SummaryWeights({ cats, selectedCat, t }) {
+  if (selectedCat !== null) {
+    const cat = cats.find(item => item.cat_id === selectedCat)
+    return formatAverageWeight(cat?.average_weight_kg)
+  }
+
+  const identifiedCats = cats.filter(cat => cat.cat_id != null)
+  if (!identifiedCats.length) return '—'
+
+  return (
+    <div className="summary-weight-list">
+      {identifiedCats.map(cat => (
+        <span key={cat.cat_id}>{cat.cat_name || t('visits.unknownCat')}: {formatAverageWeight(cat.average_weight_kg)}</span>
+      ))}
+    </div>
+  )
 }
 
 function formatBucketLabel(summary, mode, locale, t) {
@@ -54,21 +68,20 @@ function formatBucketLabel(summary, mode, locale, t) {
   return start.toLocaleDateString(locale, { month: 'long', year: 'numeric' })
 }
 
-function SummaryList({ summaries, mode, locale, t, onViewDetails, emptyMessage }) {
-  if (!summaries?.length) {
-    return <div className="empty-state empty-state--compact">{emptyMessage}</div>
-  }
+function SummaryList({ summaries, mode, selectedCat, locale, t, onViewDetails, statusMessage }) {
+  const showFrequency = mode !== 'day'
 
   return (
     <>
       <div className="card card--flush visits-summary-table-card">
-        <table className="table visits-summary-table">
+        <table className={`table visits-summary-table${showFrequency ? ' visits-summary-table--frequency' : ''}`}>
           <thead>
             <tr>
               <th>{t('field.date')}</th>
               <th>{t('visits.total')}</th>
               <th>{t('visits.byCat')}</th>
-              <th>{mode === 'day' ? t('visits.average') : t('visits.averagePerDayHeader')}</th>
+              {showFrequency && <th>{t('visits.averagePerDayHeader')}</th>}
+              <th>{t('visits.averageWeight')}</th>
               <th>{t('catCard.lastVisit')}</th>
               <th>{t('field.actions')}</th>
             </tr>
@@ -92,10 +105,9 @@ function SummaryList({ summaries, mode, locale, t, onViewDetails, emptyMessage }
                     ))}
                   </div>
                 </td>
+                {showFrequency && <td className="table-small">{summary.average_visits_per_day}</td>}
                 <td className="table-small">
-                  {mode === 'day'
-                    ? formatDuration(summary.average_duration_seconds)
-                    : summary.average_visits_per_day}
+                  <SummaryWeights cats={summary.cats} selectedCat={selectedCat} t={t} />
                 </td>
                 <td className="text-mono table-small">
                   {summary.latest_visit_at ? new Date(summary.latest_visit_at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) : '-'}
@@ -127,7 +139,16 @@ function SummaryList({ summaries, mode, locale, t, onViewDetails, emptyMessage }
             </div>
             <div className="visit-summary-card__meta">
               {summary.unidentified_visit_count > 0 && <span>{t('visits.unidentifiedCount', { count: summary.unidentified_visit_count })}</span>}
-              <span>{mode === 'day' ? formatDuration(summary.average_duration_seconds) : summary.average_visits_per_day}</span>
+              {showFrequency && (
+                <div className="visit-summary-card__metric">
+                  <span>{t('visits.averagePerDayHeader')}</span>
+                  <span>{summary.average_visits_per_day}</span>
+                </div>
+              )}
+              <div className="visit-summary-card__metric">
+                <span>{t('visits.averageWeight')}</span>
+                <SummaryWeights cats={summary.cats} selectedCat={selectedCat} t={t} />
+              </div>
             </div>
             <button className="btn btn-secondary btn-sm" onClick={() => onViewDetails(summary)}>
               {t('visits.viewDetails')}
@@ -135,13 +156,14 @@ function SummaryList({ summaries, mode, locale, t, onViewDetails, emptyMessage }
           </article>
         ))}
       </div>
+      {statusMessage && <div className="empty-state empty-state--compact" role="status">{statusMessage}</div>}
     </>
   )
 }
 
 export default function Visits() {
   const [visits, setVisits] = useState([])
-  const [summaries, setSummaries] = useState([])
+  const [summaryResult, setSummaryResult] = useState(null)
   const [cats, setCats] = useState([])
   const [initialLoading, setInitialLoading] = useState(true)
   const [fetching, setFetching] = useState(false)
@@ -160,7 +182,16 @@ export default function Visits() {
   const toast = useToast()
   const { locale, t } = useLanguage()
   const isDetailsMode = mode === 'details'
+  const summaryKey = JSON.stringify([mode, selectedCat, page])
+  const currentSummary = summaryResult?.key === summaryKey ? summaryResult : null
+  const summaries = currentSummary?.items ?? []
+  const summaryError = currentSummary?.error
+  const currentError = isDetailsMode ? loadError : summaryError
+  const summaryStatus = currentSummary?.items == null
+    ? (summaryError ? null : t('state.loading'))
+    : (summaries.length === 0 ? t(selectedCat === null ? 'visits.empty' : 'visits.emptyFilter') : null)
   const currentItems = isDetailsMode ? visits : summaries
+  const currentHasMore = isDetailsMode ? hasMore : Boolean(currentSummary?.hasMore)
 
   useEffect(() => {
     getCats().then(setCats).catch(e => {
@@ -176,6 +207,9 @@ export default function Visits() {
     async function fetchVisitData() {
       setFetching(true)
       setLoadError(null)
+      if (!isDetailsMode) {
+        setSummaryResult(previous => previous?.key === summaryKey && previous.items != null ? previous : null)
+      }
       try {
         const params = { limit: PAGE_SIZE + 1, offset: page * PAGE_SIZE, signal: controller.signal }
         if (selectedCat === 'unidentified') {
@@ -192,15 +226,20 @@ export default function Visits() {
           ? await getVisits(params)
           : await getVisitSummary({ ...params, bucket: mode })
         if (canceled) return
-        setHasMore(result.length > PAGE_SIZE)
         if (isDetailsMode) {
+          setHasMore(result.length > PAGE_SIZE)
           setVisits(result.slice(0, PAGE_SIZE))
         } else {
-          setSummaries(result.slice(0, PAGE_SIZE))
+          setSummaryResult({ key: summaryKey, items: result.slice(0, PAGE_SIZE), hasMore: result.length > PAGE_SIZE, error: null })
         }
       } catch (e) {
         if (!canceled && !isCanceled(e)) {
-          setLoadError(getApiErrorMessage(e))
+          const error = getApiErrorMessage(e)
+          if (isDetailsMode) {
+            setLoadError(error)
+          } else {
+            setSummaryResult({ key: summaryKey, items: null, hasMore: false, error })
+          }
         }
       } finally {
         if (!canceled) {
@@ -214,7 +253,7 @@ export default function Visits() {
       canceled = true
       controller.abort()
     }
-  }, [selectedCat, mode, detailRange, page, reloadNonce, isDetailsMode])
+  }, [selectedCat, mode, detailRange, page, reloadNonce, isDetailsMode, summaryKey])
 
   function selectFilter(cat) {
     setSelectedCat(cat)
@@ -353,9 +392,9 @@ export default function Visits() {
       )}
 
       <div className={`fetch-state ${fetching ? 'is-fetching' : ''}`}>
-        {loadError && (
+        {currentError && (
           <div className="alert alert-yellow mb-4">
-            {loadError}
+            {currentError}
             <button className="btn btn-secondary btn-sm alert__action" onClick={() => setReloadNonce(n => n + 1)}>
               {t('common.retry')}
             </button>
@@ -373,23 +412,24 @@ export default function Visits() {
           <SummaryList
             summaries={summaries}
             mode={mode}
+            selectedCat={selectedCat}
             locale={locale}
             t={t}
             onViewDetails={viewSummaryDetails}
-            emptyMessage={selectedCat === null ? t('visits.empty') : t('visits.emptyFilter')}
+            statusMessage={summaryStatus}
           />
         )}
       </div>
 
-      {(page > 0 || hasMore) && (
+      {(page > 0 || currentHasMore) && (
         <div className="pagination pagination--visits">
           <button className="btn btn-secondary btn-sm" onClick={() => setPage(p => p - 1)} disabled={page === 0}>
             {t('common.previous')}
           </button>
           <span className="pagination__label">
-            {t('visits.pageRange', { page: page + 1, from: page * PAGE_SIZE + 1, to: page * PAGE_SIZE + currentItems.length })}
+            {currentItems.length > 0 ? t('visits.pageRange', { page: page + 1, from: page * PAGE_SIZE + 1, to: page * PAGE_SIZE + currentItems.length }) : null}
           </span>
-          <button className="btn btn-secondary btn-sm" onClick={() => setPage(p => p + 1)} disabled={!hasMore}>
+          <button className="btn btn-secondary btn-sm" onClick={() => setPage(p => p + 1)} disabled={!currentHasMore}>
             {t('common.next')}
           </button>
         </div>

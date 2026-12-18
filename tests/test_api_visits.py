@@ -647,6 +647,35 @@ def test_visit_summary_groups_by_week_and_month(client):
     assert [bucket["visit_count"] for bucket in monthly.json()] == [1, 2]
 
 
+def test_visit_summary_weekly_and_monthly_average_weights_are_independent_per_cat(client):
+    luna = _make_cat(client, name="Luna", weight=4.0)
+    mochi = _make_cat(client, name="Mochi", weight=5.0)
+    for cat_id, day, weight in [
+        (luna, 1, 4.0), (luna, 3, 4.2), (luna, 8, 4.8),
+        (mochi, 1, 5.0), (mochi, 3, 5.4), (mochi, 8, 6.0),
+    ]:
+        _make_visit(client, cat_id, started_at=f"2024-01-{day:02d}T10:00:00+00:00", weight_kg=weight)
+    ignored = _make_visit(client, luna, started_at="2024-01-03T11:00:00+00:00", weight_kg=9.9)
+    missing = _make_visit(client, luna, started_at="2024-01-03T12:00:00+00:00")
+    assert client.patch(f"/visits/{ignored['id']}", json={"weight_confidence": "ignored"}).status_code == 200
+    assert client.patch(f"/visits/{missing['id']}", json={"weight_kg": None}).status_code == 200
+
+    params = {"from_date": "2024-01-01T00:00:00+00:00", "to_date": "2024-01-31T23:59:59+00:00"}
+
+    def averages(bucket, **filters):
+        response = client.get("/visits/summary", params={**params, "bucket": bucket, **filters})
+        assert response.status_code == 200
+        return [
+            ({cat["cat_id"]: cat["average_weight_kg"] for cat in row["cats"]}, row["average_visits_per_day"])
+            for row in response.json()
+        ]
+
+    assert averages("week") == [({luna: 4.8, mochi: 6.0}, 0.29), ({luna: 4.1, mochi: 5.2}, 0.86)]
+    assert averages("month") == [({luna: 4.333, mochi: 5.467}, 0.26)]
+    assert averages("week", cat_id=luna) == [({luna: 4.8}, 0.14), ({luna: 4.1}, 0.57)]
+    assert averages("month", cat_id=luna) == [({luna: 4.333}, 0.16)]
+
+
 def test_visit_summary_filters_unidentified_and_excludes_ignored_weights(client):
     cat_id = _make_cat(client, name="Luna")
     identified = _make_visit(client, cat_id, started_at="2024-01-01T10:00:00+00:00", weight_kg=4.0)
