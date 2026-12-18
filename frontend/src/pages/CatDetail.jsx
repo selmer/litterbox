@@ -25,7 +25,7 @@ const EVENT_TYPES = [
 
 function toDateInputValue(value) {
   if (!value) return ''
-  const date = new Date(`${value}`.slice(0, 10) + 'T00:00:00')
+  const date = value instanceof Date ? value : new Date(`${value}`.slice(0, 10) + 'T00:00:00')
   if (Number.isNaN(date.getTime())) return ''
   const year = date.getFullYear()
   const month = `${date.getMonth() + 1}`.padStart(2, '0')
