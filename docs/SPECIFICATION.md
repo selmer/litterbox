@@ -195,7 +195,8 @@ FastAPI provides built-in API documentation endpoints:
 ### Database engine
 
 - `app/database.py` uses `DATABASE_URL`.
-- The backend supports PostgreSQL in production and SQLite in tests.
+- PostgreSQL 19 is the supported Docker production database; SQLite remains available for the existing local test suite.
+- Existing PostgreSQL 16 installations migrate directly into a separate, explicitly provisioned PostgreSQL 19 volume. The original source and uploads are retained, the target requires verified activation before normal startup, and pre-activation rollback differs from post-activation PostgreSQL 19 recovery. See [the operator guide](POSTGRESQL_UPGRADE.md).
 - `get_db()` yields a SQLAlchemy session per request.
 
 ### Models

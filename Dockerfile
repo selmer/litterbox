@@ -25,4 +25,4 @@ COPY alembic.ini .
 COPY --from=frontend-builder /frontend/dist ./frontend/dist
 
 # Run migrations then start the server
-CMD alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]

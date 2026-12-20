@@ -198,9 +198,9 @@ Frontend:
 Docker/deploy:
 
 - `Dockerfile` builds the frontend in a Node stage, then copies backend, Alembic, and built frontend into a Python image; container command migrates then starts `uvicorn app.main:app --host 0.0.0.0 --port 8000`.
-- `docker-compose.yml` runs app plus PostgreSQL 16, maps host `8001` to container `8000`, persists `postgres_data` and `uploads_data`, and passes database/Tuya/timezone env.
+- `docker-compose.yml` runs the application plus guarded PostgreSQL 19. The DB uses the explicit external `POSTGRES19_VOLUME` at `/var/lib/postgresql` with major-specific PGDATA. App uploads retain `uploads_data`; the application exposes container port `8000` through the configured proxy network. The PostgreSQL 16 source volume is retained by the explicit migration procedure, not reused by the new runtime.
 - `deploy.sh validate` creates/uses `.venv`, installs backend deps, runs backend tests, installs frontend deps with a local npm global config, runs lint/tests/build.
-- `deploy.sh deploy` does `git pull --ff-only`, refuses dirty worktrees unless `ALLOW_DIRTY_DEPLOY=true`, validates, pushes, then SSHes to the NAS and runs `sudo docker compose up --build -d`.
+- `deploy.sh deploy` refuses non-`master` branches and dirty worktrees unless `ALLOW_DIRTY_DEPLOY=true`, validates, verifies the remote target with the guarded image before pushing, then pulls and rechecks the verified target on the NAS before ordinary Compose startup. Provisioning and migration are separate operator operations in [POSTGRESQL_UPGRADE.md](POSTGRESQL_UPGRADE.md).
 
 Verification not performed for this research task: tests/build commands were not run because the task requested repository analysis and documentation only, not behavior changes.
 

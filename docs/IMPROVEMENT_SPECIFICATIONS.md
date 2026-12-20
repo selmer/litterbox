@@ -33,6 +33,7 @@ After a spec is implemented and verified, move it from `docs/specs/` to `docs/sp
 
 | # | Specification | Priority |
 |---|---|---|
+| 068 | [PostgreSQL 19 Upgrade and Migration](specs/archive/068-postgresql-19-upgrade/spec.md) | P1 |
 | 067 | [Cat Event Form Stability](specs/archive/067-cat-event-form-stability/ISA.md) | P1 |
 | 066 | [Deployment Virtual Environment Recovery](specs/archive/066-deploy-venv-recovery/ISA.md) | P1 |
 | 065 | [Visits Average Weight](specs/archive/065-visits-average-weight/spec.md) | P1 |

@@ -1,29 +1,21 @@
 <!--
 Sync Impact Report
-Version change: 1.0.0 -> 1.1.0
+Version change: 1.1.0 -> 1.1.1
 Modified principles:
-- V. Security, Secrets, Observability, and Verification: required package-manager and
-  dependency-audit commands must finish without unresolved warnings or errors
-- Development Workflow and Quality Gates: unresolved audit/tooling findings now block
-  completion and may not be suppressed or deferred
+- II. Runtime and Module Boundaries and Supported Runtime and Framework Baseline:
+  PostgreSQL 19 Alpine replaces the PostgreSQL 16 production baseline.
+- Database durability remains governed by the existing principles; feature 068 adds
+  explicit migration, guarded activation and verified recovery.
 Added sections:
 - None
 Removed sections:
 - None
 Templates requiring updates:
-- updated .specify/templates/plan-template.md
-- updated .specify/templates/spec-template.md
-- updated .specify/templates/tasks-template.md
+- None; existing templates refer to current runtime and migration evidence without a fixed PostgreSQL major.
 Command files reviewed:
-- reviewed .github/agents/speckit.*.agent.md and .agents/skills/speckit-*/SKILL.md
-- updated .github/agents/speckit.tasks.agent.md
-- updated .github/agents/speckit.implement.agent.md
-- updated .agents/skills/speckit-tasks/SKILL.md
-- updated .agents/skills/speckit-implement/SKILL.md
+- Current Spec Kit planning, tasks and implementation templates require no baseline-specific changes.
 Runtime guidance reviewed:
-- reviewed README.md
-- reviewed docs/AGENTS.md
-- reviewed docs/codebase-research.md
+- README.md, docs/SPECIFICATION.md, docs/codebase-research.md and docs/POSTGRESQL_UPGRADE.md updated.
 Follow-up TODOs:
 - None
 -->
@@ -63,7 +55,7 @@ Mandatory existing constraints:
 
 - The supported production runtime is the Docker stack defined by `Dockerfile` and
   `docker-compose.yml`: Python 3.13 slim, Node 22 slim for frontend build, PostgreSQL
-  16 alpine, FastAPI 0.135, SQLAlchemy 2.0, Alembic 1.18, Pydantic 2.12, Uvicorn
+  19 alpine, FastAPI 0.135, SQLAlchemy 2.0, Alembic 1.18, Pydantic 2.12, Uvicorn
   0.41, React 19, React Router 7, Vite 8, and Vitest 4.
 - The supported local toolchain MAY use the repository virtualenv and the local nvm
   Node 24.15.0 path documented in `docs/AGENTS.md` for verification.
@@ -191,7 +183,7 @@ Mandatory existing constraints:
 
 - Backend production container: Python 3.13 slim.
 - Frontend build container: Node 22 slim.
-- Database: PostgreSQL 16 alpine in Compose.
+- Database: PostgreSQL 19 alpine in Compose. Existing PostgreSQL 16 installations use the documented major-version migration to a separately verified target volume before normal startup.
 - Backend frameworks and libraries: FastAPI 0.135, Starlette 0.52, SQLAlchemy 2.0,
   Alembic 1.18, Pydantic 2.12, Uvicorn 0.41, tinytuya 1.17.
 - Frontend frameworks and libraries: React 19, React DOM 19, React Router 7, Vite 8,
@@ -327,4 +319,4 @@ maintenance unless a spec adopts them:
   files. Aspirational improvements are tracked separately and are not evidence that
   current code already satisfies them.
 
-**Version**: 1.1.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-08-16
+**Version**: 1.1.1 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-20

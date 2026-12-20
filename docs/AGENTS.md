@@ -38,6 +38,8 @@ Add or update pytest tests in `tests/` for backend behavior, using names like `t
 
 Use `docs/specs/` as the only active planning location for non-trivial implementation work. Completed specs move to `docs/specs/archive/` and their links in `docs/IMPROVEMENT_SPECIFICATIONS.md` should be updated in the same cleanup. Do not recreate ad-hoc planning folders such as `Plans/` or `MEMORY/`. Keep generated files, local device data, credentials, and runtime uploads out of git.
 
+Every new feature MUST be developed on its own Git branch created from the default branch (`master`). Create or select the dedicated branch before writing the feature specification and keep all related specification, planning, implementation, tests, and verification work on that branch. Use a descriptive branch name matching the feature directory when using Spec Kit (for example, `068-postgresql-19-upgrade`). Merge the completed feature into `master` only after verification and explicit approval. Preserve unrelated working-tree changes when creating or switching branches.
+
 ## Agent Collaboration Guidelines
 
 If an agent needs missing tools, credentials, dependency installs, command approval, audit output, deployment context, or any other user-provided input to proceed reliably, it should ask for that explicitly instead of silently skipping the step or guessing.

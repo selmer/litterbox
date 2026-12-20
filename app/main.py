@@ -125,6 +125,8 @@ def serve_upload(path: str):
     uploads_root = UPLOADS_DIR.resolve()
     if not file.is_relative_to(uploads_root) or not file.is_file():
         raise HTTPException(status_code=404, detail="Upload not found")
+    if file.relative_to(uploads_root).parts[0].startswith(admin.RESTORE_WORKSPACE_PREFIX):
+        raise HTTPException(status_code=404, detail="Upload not found")
     response = FileResponse(file)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "private, max-age=3600"

@@ -8,6 +8,7 @@ services:
       - proxy
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-litterbox}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-litterbox}
+      - LITTERBOX_EXPECTED_POSTGRES_MAJOR=19
       - TUYA_DEVICE_ID=${TUYA_DEVICE_ID}
       - TUYA_DEVICE_IP=${TUYA_DEVICE_IP}
       - TUYA_API_KEY=${TUYA_API_KEY}
@@ -15,6 +16,7 @@ services:
       - TUYA_API_REGION=${TUYA_API_REGION}
       - SNAPSHOT_INTERVAL_SECONDS=300
       - APP_TIMEZONE=${APP_TIMEZONE:-Europe/Amsterdam}
+      - UPDATE_MODE=${UPDATE_MODE:-polling}
     depends_on:
       db:
         condition: service_healthy
@@ -33,25 +35,33 @@ services:
     restart: unless-stopped
 
   db:
-    image: postgres:16-alpine
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres19
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-litterbox}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
       - POSTGRES_DB=${POSTGRES_DB:-litterbox}
+      - LITTERBOX_PROJECT=${COMPOSE_PROJECT_NAME:?Unable to resolve Compose project name}
+      - POSTGRES19_VOLUME=${POSTGRES19_VOLUME:?Provision and activate a PostgreSQL 19 target volume first}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres19_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-litterbox}"]
+      test: ["CMD", "/usr/local/bin/litterbox-postgres19-entrypoint.sh", "health"]
       interval: 5s
       timeout: 5s
       retries: 5
     restart: unless-stopped
 
 volumes:
-  postgres_data:
+  postgres19_data:
+    external: true
+    name: ${POSTGRES19_VOLUME:?Provision and activate a PostgreSQL 19 target volume first}
   uploads_data:
 
 networks:
+  default:
+    internal: ${LITTERBOX_INTERNAL_NETWORK:-false}
   proxy:
     external: true
-    name: proxy
+    name: ${LITTERBOX_PROXY_NETWORK:-proxy}

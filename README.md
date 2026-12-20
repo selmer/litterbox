@@ -31,7 +31,7 @@ The project is built for a real household setup: a FastAPI backend talks to the 
 
 ## Runtime Stack
 
-- Backend: FastAPI, SQLAlchemy, Alembic, PostgreSQL
+- Backend: FastAPI, SQLAlchemy, Alembic, PostgreSQL 19 (Docker)
 - Frontend: React, Vite, Recharts, Vitest
 - Device integration: Tuya polling/webhook support
 - Firmware: ESP32 DevKit + Waveshare/Pico 4.2 inch black/white/red e-paper display
@@ -65,7 +65,7 @@ flowchart LR
     env["Environment config<br/>DATABASE_URL, Tuya fallback, deploy settings"]
     specs["Specs and docs<br/>docs/specs and archive"]
 
-    user -->|HTTP :8001| app
+    user -->|HTTP via reverse proxy| app
     app -->|serves built assets| ui
     ui -->|REST API calls| api
 
@@ -98,7 +98,7 @@ Backups package the database export and uploaded cat photos. Secret `app_setting
 
 ## Quick Start
 
-Create local environment config:
+For a **new installation**, create local environment config:
 
 ```bash
 cp .env.example .env
@@ -108,7 +108,7 @@ Set at minimum:
 
 ```bash
 POSTGRES_PASSWORD=...
-DATABASE_URL=postgresql://litterbox:<password>@localhost:5432/litterbox
+POSTGRES19_VOLUME=your-project-postgres19-data
 TUYA_DEVICE_ID=...
 TUYA_DEVICE_IP=...
 TUYA_API_KEY=...
@@ -116,17 +116,17 @@ TUYA_API_SECRET=...
 TUYA_API_REGION=...
 ```
 
-Start the Docker stack:
+For Docker, the application database URL is assembled from the configured database credentials and Compose database service. For local application development outside Docker, configure `DATABASE_URL` directly.
+
+PostgreSQL 19 requires explicit provisioning before the first normal Compose startup. Follow the [PostgreSQL installation and migration guide](docs/POSTGRESQL_UPGRADE.md) to prepare and activate a fresh installation. If an existing PostgreSQL 16 installation is present, follow the guide's migration path instead, retaining the original database and uploads.
+
+After successful activation, start or recreate the Docker stack using the established project name, configuration and external database volume:
 
 ```bash
 docker compose up --build
 ```
 
-The app is exposed on:
-
-```text
-http://localhost:8001
-```
+The Compose application listens on port `8000` inside its container and is reached through the configured reverse proxy. The provided Compose file does not publish a host port directly.
 
 ## Development
 
@@ -170,7 +170,7 @@ Backend validation uses Python 3.13, matching the production container. If the l
 
 ## Deployment
 
-`deploy.sh` validates backend and frontend before deploying. By default it deploys to the NAS configured in the script:
+`deploy.sh` validates backend and frontend before deploying. The production command requires `master` after an approved merge. By default it deploys to the NAS configured in the script. It checks the PostgreSQL 19 target identity and activation before normal startup. Complete the separately authorized [database migration or fresh provisioning](docs/POSTGRESQL_UPGRADE.md) before deploying against the new runtime:
 
 ```bash
 ./deploy.sh
@@ -193,13 +193,13 @@ The script refuses to deploy with local uncommitted changes unless `ALLOW_DIRTY_
 
 FastAPI exposes interactive API documentation automatically when the app is running:
 
-```text
-http://localhost:8001/docs        Swagger UI
-http://localhost:8001/redoc       ReDoc
-http://localhost:8001/openapi.json OpenAPI JSON
-```
+| Path relative to the application URL | Interface |
+| --- | --- |
+| `/docs` | Swagger UI |
+| `/redoc` | ReDoc |
+| `/openapi.json` | OpenAPI JSON |
 
-On the NAS, replace `localhost` with the NAS host, for example `http://192.168.68.115:8001/docs`.
+Use the application's configured proxy URL on the NAS or the local application URL when running Uvicorn directly.
 
 ## ESP32 E-Paper Display
 
@@ -242,6 +242,7 @@ Start here:
 - `docs/specs/` — active implementation-ready specs
 - `docs/specs/archive/` — built specs
 - `docs/SPECIFICATION.md` — broader codebase specification
+- [PostgreSQL installation, migration and recovery](docs/POSTGRESQL_UPGRADE.md) — database provisioning and operator guide
 - `docs/update-modes.md` — polling and webhook setup
 
 Active implementation planning belongs in `docs/specs/`; ad-hoc planning folders are intentionally not used.

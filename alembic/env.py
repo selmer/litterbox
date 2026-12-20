@@ -1,4 +1,5 @@
 from logging.config import fileConfig
+import os
 
 from alembic import context
 
@@ -59,6 +60,13 @@ def run_migrations_online() -> None:
         )
 
         with context.begin_transaction():
+            expected_major = os.environ.get("LITTERBOX_EXPECTED_POSTGRES_MAJOR")
+            if expected_major is not None:
+                if expected_major != "19" or connection.dialect.name != "postgresql":
+                    raise RuntimeError("Litterbox startup requires PostgreSQL 19")
+                actual_major = int(connection.exec_driver_sql("SHOW server_version_num").scalar_one()) // 10000
+                if actual_major != 19:
+                    raise RuntimeError("PostgreSQL 19 is required before application migrations can run")
             context.run_migrations()
 
 

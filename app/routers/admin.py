@@ -2,18 +2,22 @@ import base64
 import binascii
 import io
 import json
+import logging
 import os
 import shutil
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
-from typing import Any
+from tempfile import mkdtemp
+from threading import Lock
+from typing import Any, Iterator
 from zipfile import BadZipFile, ZipFile, ZIP_DEFLATED
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import Date, DateTime, Numeric, text
+from sqlalchemy import Date, DateTime, Numeric, func, select, text
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -38,6 +42,9 @@ BACKUP_FORMAT_VERSION = 1
 BACKUP_APP_NAME = "litterbox"
 UPLOADS_ROOT = Path(os.getenv("UPLOADS_DIR", "uploads")).resolve()
 MAX_RESTORE_ARCHIVE_BYTES = int(os.getenv("MAX_RESTORE_ARCHIVE_BYTES", str(100 * 1024 * 1024)))
+RESTORE_WORKSPACE_PREFIX = ".litterbox-restore-"
+BACKUP_RESTORE_LOCK = Lock()
+logger = logging.getLogger(__name__)
 
 
 class RestoreArtifactIn(BaseModel):
@@ -96,12 +103,14 @@ def _metadata(db: Session) -> dict[str, Any]:
 
 def _assert_safe_archive_path(name: str) -> PurePosixPath:
     path = PurePosixPath(name)
-    if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
+    if not path.parts or path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
         raise HTTPException(status_code=400, detail=f"Unsafe archive path: {name}")
     if path.parts[0] not in {"metadata.json", "database.json", "uploads"}:
         raise HTTPException(status_code=400, detail=f"Unexpected archive path: {name}")
     if path.parts[0] in {"metadata.json", "database.json"} and len(path.parts) != 1:
         raise HTTPException(status_code=400, detail=f"Unexpected archive path: {name}")
+    if path.parts[0] == "uploads" and len(path.parts) > 1 and path.parts[1].startswith(RESTORE_WORKSPACE_PREFIX):
+        raise HTTPException(status_code=400, detail="Backup archive contains a reserved restore workspace path")
     return path
 
 
@@ -111,9 +120,10 @@ def _read_archive(archive_bytes: bytes) -> tuple[dict[str, Any], dict[str, list[
 
     try:
         with ZipFile(io.BytesIO(archive_bytes)) as archive:
-            names = [info.filename for info in archive.infolist() if not info.is_dir()]
-            for name in names:
-                _assert_safe_archive_path(name)
+            entries = archive.infolist()
+            for entry in entries:
+                _assert_safe_archive_path(entry.filename)
+            names = [info.filename for info in entries if not info.is_dir()]
             if "metadata.json" not in names or "database.json" not in names:
                 raise HTTPException(status_code=400, detail="Backup archive must contain metadata.json and database.json")
             metadata = json.loads(archive.read("metadata.json"))
@@ -165,6 +175,14 @@ def _coerce_value(column, value: Any) -> Any:
 
 
 def _restore_database(db: Session, database: dict[str, list[dict[str, Any]]]) -> None:
+    postgres = db.get_bind().dialect.name == "postgresql"
+    if postgres:
+        # A restore supplies explicit IDs. Keep normal table writers out until
+        # those rows and their sequence high-water marks are consistent.
+        preparer = db.get_bind().dialect.identifier_preparer
+        table_names = ", ".join(preparer.format_table(table) for table in Base.metadata.sorted_tables)
+        db.execute(text(f"LOCK TABLE {table_names} IN SHARE ROW EXCLUSIVE MODE"))
+
     for table in reversed(Base.metadata.sorted_tables):
         db.execute(table.delete())
 
@@ -177,16 +195,39 @@ def _restore_database(db: Session, database: dict[str, list[dict[str, Any]]]) ->
             rows.append({column.name: _coerce_value(column, row[column.name]) for column in table.columns})
         if rows:
             db.execute(table.insert(), rows)
-    db.commit()
+
+        if postgres and rows:
+            for column in table.primary_key.columns:
+                # PostgreSQL supplies a safely quoted, schema-qualified name
+                # only for columns backed by an owned sequence.
+                sequence = db.execute(
+                    text("SELECT pg_get_serial_sequence(:table_name, :column_name)"),
+                    {"table_name": table.fullname, "column_name": column.name},
+                ).scalar_one()
+                if sequence is None:
+                    continue
+                maximum = db.execute(select(func.max(column))).scalar_one()
+                last_value, is_called = db.execute(text(f"SELECT last_value, is_called FROM {sequence}")).one()
+                if maximum > last_value or (maximum == last_value and not is_called):
+                    db.execute(
+                        text("SELECT setval(CAST(:sequence AS regclass), :maximum, true)"),
+                        {"sequence": sequence, "maximum": maximum},
+                    )
 
 
-def _restore_uploads(archive_bytes: bytes) -> int:
-    temp_root = UPLOADS_ROOT.parent / f".{UPLOADS_ROOT.name}.restore-tmp"
-    if temp_root.exists():
-        shutil.rmtree(temp_root)
-    temp_root.mkdir(parents=True, exist_ok=True)
+@contextmanager
+def _restore_uploads(archive_bytes: bytes) -> Iterator[int]:
+    # The uploads root may itself be a Docker volume mount. Stage and move only
+    # its children, on that same filesystem, so the mount is never removed.
+    UPLOADS_ROOT.mkdir(parents=True, exist_ok=True)
+    temp_root = Path(mkdtemp(prefix=RESTORE_WORKSPACE_PREFIX, dir=UPLOADS_ROOT))
+    staged = temp_root / "incoming"
+    original = temp_root / "original"
+    staged.mkdir()
+    original.mkdir()
 
     restored = 0
+    cleanup_safe = True
     try:
         with ZipFile(io.BytesIO(archive_bytes)) as archive:
             for info in archive.infolist():
@@ -196,21 +237,44 @@ def _restore_uploads(archive_bytes: bytes) -> int:
                 relative_parts = archive_path.parts[1:]
                 if not relative_parts:
                     continue
-                destination = (temp_root / Path(*relative_parts)).resolve()
-                if not destination.is_relative_to(temp_root.resolve()):
+                destination = (staged / Path(*relative_parts)).resolve()
+                if not destination.is_relative_to(staged.resolve()):
                     raise HTTPException(status_code=400, detail=f"Unsafe archive path: {info.filename}")
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(archive.read(info.filename))
                 restored += 1
 
-        if UPLOADS_ROOT.exists():
-            shutil.rmtree(UPLOADS_ROOT)
-        temp_root.replace(UPLOADS_ROOT)
-        return restored
-    except Exception:
-        if temp_root.exists():
-            shutil.rmtree(temp_root)
-        raise
+        old_names = []
+        new_names = []
+        try:
+            for path in list(UPLOADS_ROOT.iterdir()):
+                if path == temp_root:
+                    continue
+                path.replace(original / path.name)
+                old_names.append(path.name)
+            for path in list(staged.iterdir()):
+                path.replace(UPLOADS_ROOT / path.name)
+                new_names.append(path.name)
+            # Keep the original uploads available until the database commit
+            # succeeds. On an exception, put the original children back.
+            yield restored
+        except BaseException:
+            try:
+                for name in new_names:
+                    (UPLOADS_ROOT / name).replace(staged / name)
+                for name in old_names:
+                    (original / name).replace(UPLOADS_ROOT / name)
+            except BaseException:
+                cleanup_safe = False
+                logger.error("Upload restore recovery failed; retained the staged and original files for recovery")
+                raise
+            raise
+    finally:
+        if cleanup_safe:
+            try:
+                shutil.rmtree(temp_root)
+            except OSError:
+                logger.warning("Could not clean temporary upload restore files")
 
 
 def _tuya_status_out(db: Session) -> TuyaConfigOut:
@@ -284,16 +348,18 @@ def reload_tuya_config(db: Session = Depends(get_db)):
 
 @router.get("/backup")
 def create_backup(db: Session = Depends(get_db)):
-    metadata = _metadata(db)
-    database = _db_export(db)
-    buffer = io.BytesIO()
-    with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
-        archive.writestr("metadata.json", json.dumps(metadata, indent=2, sort_keys=True))
-        archive.writestr("database.json", json.dumps(database, indent=2, sort_keys=True))
-        if UPLOADS_ROOT.exists():
-            for file in sorted(path for path in UPLOADS_ROOT.rglob("*") if path.is_file()):
-                relative = file.relative_to(UPLOADS_ROOT).as_posix()
-                archive.write(file, f"uploads/{relative}")
+    with BACKUP_RESTORE_LOCK:
+        metadata = _metadata(db)
+        database = _db_export(db)
+        buffer = io.BytesIO()
+        with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
+            archive.writestr("metadata.json", json.dumps(metadata, indent=2, sort_keys=True))
+            archive.writestr("database.json", json.dumps(database, indent=2, sort_keys=True))
+            if UPLOADS_ROOT.exists():
+                for file in sorted(path for path in UPLOADS_ROOT.rglob("*") if path.is_file()):
+                    relative = file.relative_to(UPLOADS_ROOT)
+                    if not relative.parts[0].startswith(RESTORE_WORKSPACE_PREFIX):
+                        archive.write(file, f"uploads/{relative.as_posix()}")
 
     buffer.seek(0)
     filename = f"litterbox-backup-{_utc_now().strftime('%Y%m%d-%H%M%S')}.zip"
@@ -321,8 +387,16 @@ def restore_backup(body: RestoreRequestIn, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Restore confirmation is required")
     archive_bytes = _decode_archive(body.archive_data)
     metadata, database, upload_names = _read_archive(archive_bytes)
-    _restore_database(db, database)
-    restored_uploads = _restore_uploads(archive_bytes)
+    with BACKUP_RESTORE_LOCK:
+        if UPLOADS_ROOT.exists() and any(path.name.startswith(RESTORE_WORKSPACE_PREFIX) for path in UPLOADS_ROOT.iterdir()):
+            raise HTTPException(status_code=409, detail="A previous restore retained recovery files; resolve that restore before starting another")
+        try:
+            _restore_database(db, database)
+            with _restore_uploads(archive_bytes) as restored_uploads:
+                db.commit()
+        except BaseException:
+            db.rollback()
+            raise
     return {
         "restored": True,
         "metadata": metadata,
