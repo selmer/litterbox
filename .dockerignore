@@ -18,6 +18,7 @@ devices.json
 tinytuya.json
 tuya-raw.json
 uploads/cat_photos
+backups/
 frontend/node_modules
 frontend/dist
 firmware/epaper-display/.pio

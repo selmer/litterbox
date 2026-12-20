@@ -222,3 +222,5 @@ Focused CLI/startup contract checks passed 21/21 (153 assertions), and the CLI b
 Production migration, production storage cleanup, push and merge remain separate authorized actions. Test evidence is confined to synthetic data and the local feature branch.
 
 Final document checks confirmed all 42 tasks complete, all 13 requirements and six success criteria mapped to passing evidence, and correct archive/index pointers. Assay's four deterministic document/safety checks passed; its semantic compilation and STATVS receipt recording were unavailable in the sandbox. The independent automated runtime and repository checks above provide the implementation evidence.
+
+Release compatibility check: retain bounded `json-file` logging on both Compose services (10 MB, three files, compression). Exclude runtime backup directories from Git and Docker build context. The rendered synthetic Compose configuration matched these settings; 21 CLI/guard tests, `deploy.sh validate` and the dependency audit passed after these changes.

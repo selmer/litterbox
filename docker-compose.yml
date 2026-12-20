@@ -32,6 +32,8 @@ services:
       driver: "json-file"
       options:
         max-size: "10m"
+        max-file: "3"
+        compress: "true"
     restart: unless-stopped
 
   db:
@@ -51,6 +53,12 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+        compress: "true"
     restart: unless-stopped
 
 volumes:
