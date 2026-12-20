@@ -29,6 +29,8 @@ Set `CONTEXT`, `PROJECT` and the container IDs to their observed values before r
 
 All commands below are run from the repository root on the control host. Replace the illustrative values with the approved deployment's actual identities and absolute paths. Choose a new private backup directory and ensure only authorized operators can access it.
 
+On hosts where the already-authorized Docker command is available through passwordless `sudo -n /usr/bin/docker`, set `LITTERBOX_DOCKER_SUDO=1` for the migration CLI. It uses Docker's private temporary env-file interface for credentials and Compose interpolation; sudo does not receive secret environment assignments. The temporary files are removed after the command. Do not change the host's sudo policy.
+
 ```bash
 CONTEXT=your-docker-context
 PROJECT=your-existing-compose-project

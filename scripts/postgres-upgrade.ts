@@ -2,9 +2,10 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomUUID, randomBytes } from "node:crypto";
 import {
   closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync,
-  readSync, realpathSync, readdirSync, renameSync, statSync, statfsSync, unlinkSync, writeFileSync, fsyncSync,
+  readSync, realpathSync, readdirSync, renameSync, statSync, statfsSync, unlinkSync, writeFileSync, fsyncSync, mkdtempSync, rmdirSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { databaseSnapshot, inspectDatabase, quoteIdentifier, type DatabaseSnapshot } from "./postgres-upgrade-db";
 
@@ -131,17 +132,58 @@ function readPrivate<T>(path: string): T {
   try { return JSON.parse(readFileSync(path, "utf8")); } catch { throw new MigrationError("Invalid migration receipt."); }
 }
 
+export function dockerPrivateEnvFileArgs(args: string[], env: Environment, file: string, defaultComposeEnvFile: string): string[] {
+  if (args[0] === "compose") {
+    const result = [...args];
+    const existing = result.lastIndexOf("--env-file");
+    if (existing >= 0) result.splice(existing + 2, 0, "--env-file", file);
+    else result.splice(1, 0, "--env-file", defaultComposeEnvFile, "--env-file", file);
+    return result;
+  }
+  requireCondition(args[0] === "run" || args[0] === "exec", "Private Docker environment files are supported only for Compose, run and exec.");
+  const result = [args[0], "--env-file", file];
+  for (let index = 1; index < args.length; index++) {
+    if (args[index] === "--env" && Object.hasOwn(env, args[index + 1])) { index++; continue; }
+    result.push(args[index]);
+  }
+  return result;
+}
+
+export function dockerPrivateEnvBody(env: Environment): string {
+  return Object.entries(env).map(([name, value]) => {
+    requireCondition(/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !/[\r\n\0]/.test(value), "Docker environment values must be representable in a private env file.");
+    return `${name}=${value}\n`;
+  }).join("");
+}
+
 class Docker {
   constructor(readonly options: Options) {}
   private invoke(args: string[], label: string, options: { env?: Environment; input?: string | number; output?: number; allowFailure?: boolean } = {}) {
     if (args[0] === "run" && !args.includes(`${PROJECT_LABEL}=${this.options.project}`)) args = ["run", "--label", `${PROJECT_LABEL}=${this.options.project}`, ...args.slice(1)];
-    const result = spawnSync("docker", ["--context", this.options.context, ...args], {
-      cwd: ROOT, env: { ...process.env, ...options.env }, encoding: "utf8", maxBuffer: 128 * 1024 * 1024,
-      stdio: [typeof options.input === "number" ? options.input : "pipe", options.output ?? "pipe", "pipe"],
-      input: typeof options.input === "string" ? options.input : undefined,
-    });
-    if (!options.allowFailure) requireCondition(result.status === 0, `${label} failed; inspect the identified stage and retry safely.`, 3);
-    return { ok: result.status === 0, stdout: result.stdout ?? "" };
+    const useSudo = process.env.LITTERBOX_DOCKER_SUDO === "1";
+    let scratch: string | undefined;
+    let envFile: string | undefined;
+    try {
+      // Some NAS sudo policies permit Docker but explicitly reject inherited credentials.
+      // Docker's own private env-file contract avoids exporting secrets via sudo or arguments.
+      if (useSudo && options.env && Object.keys(options.env).length) {
+        scratch = mkdtempSync(join(tmpdir(), "litterbox-docker-env-"));
+        envFile = join(scratch, "environment");
+        writeFileSync(envFile, dockerPrivateEnvBody(options.env), { mode: 0o600, flag: "wx" });
+        args = dockerPrivateEnvFileArgs(args, options.env, envFile, join(ROOT, ".env"));
+      }
+      const dockerArgs = ["--context", this.options.context, ...args];
+      const result = spawnSync(useSudo ? "sudo" : "docker", useSudo ? ["-n", "/usr/bin/docker", ...dockerArgs] : dockerArgs, {
+        cwd: ROOT, env: useSudo ? process.env : { ...process.env, ...options.env }, encoding: "utf8", maxBuffer: 128 * 1024 * 1024,
+        stdio: [typeof options.input === "number" ? options.input : "pipe", options.output ?? "pipe", "pipe"],
+        input: typeof options.input === "string" ? options.input : undefined,
+      });
+      if (!options.allowFailure) requireCondition(result.status === 0, `${label} failed; inspect the identified stage and retry safely.`, 3);
+      return { ok: result.status === 0, stdout: result.stdout ?? "" };
+    } finally {
+      if (envFile && existsSync(envFile)) unlinkSync(envFile);
+      if (scratch) rmdirSync(scratch);
+    }
   }
   run(args: string[], label: string, env?: Environment): string { return this.invoke(args, label, { env }).stdout.trim(); }
   try(args: string[], label: string, env?: Environment): string | undefined {

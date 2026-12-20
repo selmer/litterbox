@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { assertSourceApplicationConfig, canRollback, MigrationError, parseActivationMarker, parseOptions } from "../../scripts/postgres-upgrade";
+import { assertSourceApplicationConfig, canRollback, dockerPrivateEnvBody, dockerPrivateEnvFileArgs, MigrationError, parseActivationMarker, parseOptions } from "../../scripts/postgres-upgrade";
 import { quoteIdentifier, quoteLiteral } from "../../scripts/postgres-upgrade-db";
 
 const root = resolve(import.meta.dir, "../..");
@@ -29,6 +29,16 @@ function rejects(args: string[], code = 2) {
 }
 
 describe("migration CLI scope and argument contract", () => {
+  test("uses private Docker env files instead of privileged inherited credential variables", () => {
+    const env = { PGPASSWORD: "fixture-only-secret", PGOPTIONS: "-c timezone=UTC" };
+    expect(dockerPrivateEnvBody(env)).toEqual("PGPASSWORD=fixture-only-secret\nPGOPTIONS=-c timezone=UTC\n");
+    const file = "/tmp/private-environment/environment";
+    expect(dockerPrivateEnvFileArgs(["exec", "-i", "--env", "PGPASSWORD", "--env", "PGOPTIONS", "fixture-db", "psql"], env, file, "/unused")).toEqual(["exec", "--env-file", file, "-i", "fixture-db", "psql"]);
+    expect(dockerPrivateEnvFileArgs(["run", "--rm", "--env", "PGPASSWORD", "--env", "OTHER=value", "postgres:19-alpine"], env, file, "/unused")).toEqual(["run", "--env-file", file, "--rm", "--env", "OTHER=value", "postgres:19-alpine"]);
+    expect(dockerPrivateEnvFileArgs(["compose", "--env-file", "/authorized/existing.env", "config"], { POSTGRES19_VOLUME: "fixture-volume" }, file, "/unused")).toEqual(["compose", "--env-file", "/authorized/existing.env", "--env-file", file, "config"]);
+    expect(dockerPrivateEnvFileArgs(["compose", "config"], { POSTGRES19_VOLUME: "fixture-volume" }, file, "/project/.env")).toEqual(["compose", "--env-file", "/project/.env", "--env-file", file, "config"]);
+    expect(() => dockerPrivateEnvBody({ PGPASSWORD: "line\nbreak" })).toThrow("private env file");
+  });
   test("rejects migration of a different application's database or changed runtime credentials and settings", () => {
     const auth = { user: "fixture", database: "fixture_db", password: "fixture-only-password" };
     const sourceConfig = { DATABASE_URL: "postgresql://fixture:fixture-only-password@db:5432/fixture_db", UPDATE_MODE: "webhook", TUYA_API_SECRET: "fixture-only-secret" };
